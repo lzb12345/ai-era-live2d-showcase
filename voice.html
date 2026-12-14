@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AI 纪元 · 对比试听</title>
+  <script>
+    const id = Number(new URLSearchParams(location.search).get("id"));
+    location.replace("./index.html?compare=" + (Number.isSafeInteger(id) ? id : 0));
+  </script>
+</head>
+<body><a href="./index.html?compare=0">进入对比试听</a></body>
+</html>

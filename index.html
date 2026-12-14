@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:,">
+  <title>AI 纪元 · 赛博舞台</title>
+  <link rel="stylesheet" href="styles.css?v=cyber-1" />
+  <link rel="stylesheet" href="voice-desk.css?v=voice-7" />
+</head>
+<body data-scene="cyber" data-view="stage">
+  <!-- 全屏实时场景底层画布 -->
+  <canvas id="bgCanvas"></canvas>
+
+  <!-- 赛博舞台 Live 2D 视图 -->
+  <main id="stageView" class="view-layer active">
+    <div id="stageWrap" class="stage-wrap">
+      <!-- WebGL 2.5D 伪骨骼 Live 2D 渲染画布 -->
+      <canvas id="live2dCanvas"></canvas>
+      <!-- 真实 Live2D Cubism 4 (.moc3) 骨骼渲染画布 -->
+      <canvas id="cubismCanvas" class="hidden-canvas"></canvas>
+
+      <!-- 分部位互动热点提示（头部摸头 / 脸颊戳脸 / 胸口道具 / 裙摆律动） -->
+      <button type="button" id="hitHead" class="hit-zone hit-head" title="摸摸头触发开心眯眼与爱心" aria-label="摸摸头触发开心眯眼与爱心"></button>
+      <button type="button" id="hitFace" class="hit-zone hit-face" title="戳脸颊触发害羞脸红互动" aria-label="戳脸颊触发害羞脸红互动"></button>
+      <button type="button" id="hitBody" class="hit-zone hit-body" title="轻触道具，与角色交谈" aria-label="轻触道具，与角色交谈"></button>
+      <button type="button" id="hitSkirt" class="hit-zone hit-skirt" title="轻触裙摆触发物理波纹反应" aria-label="轻触裙摆触发物理波纹反应"></button>
+
+      <!-- SSR 召唤闪光层 -->
+      <div id="summonFlash" class="summon-flash"></div>
+    </div>
+  </main>
+
+  <section id="wallView" class="view-layer" inert aria-labelledby="galleryTitle">
+    <div class="wall-header">
+      <div class="wall-title">
+        <h2 id="galleryTitle">角色图鉴</h2>
+        <div class="gallery-modes" role="group" aria-label="浏览方式">
+          <button data-gallery="all" aria-pressed="true">全员</button>
+          <button data-gallery="groups" aria-pressed="false">阵营群像</button>
+          <span id="galleryCount" role="status"></span>
+        </div>
+      </div>
+      <div class="wall-controls">
+        <button id="btnWallWaveFlip" class="act-btn ssr">全员波浪翻转</button>
+        <input id="wallSearch" type="search" aria-label="搜索图鉴" placeholder="搜索角色、品牌或创始人" />
+        <div id="wallFactions" class="faction-pills" role="group" aria-label="按阵营筛选图鉴"></div>
+      </div>
+    </div>
+    <div id="emptyGallery" hidden>没有匹配的角色。<button class="pill-btn" data-clear>清除筛选</button></div>
+    <div id="wallGrid" class="wall-grid"></div>
+    <div id="groupsGrid" class="groups-grid" hidden></div>
+  </section>
+
+  <section id="cardsView" class="view-layer" inert aria-labelledby="cardsTitle">
+    <div class="wall-header">
+      <div class="wall-title">
+        <h2 id="cardsTitle">闪卡册</h2>
+        <p>点击卡面，查看立绘、收藏或导出静图。</p>
+      </div>
+      <div class="wall-controls">
+        <span id="collectedCounter" class="collected-pill" role="status"></span>
+      </div>
+    </div>
+    <div id="cardsGrid" class="cards-grid"></div>
+  </section>
+
+  <!-- 黑金美术馆级 3D 赛博谷子闪卡详情页（参照 Grazier 闪卡工坊设计思路） -->
+  <dialog id="cardModal" class="card-modal" aria-labelledby="cmCharName">
+    <div class="cm-topbar">
+      <button id="cardCloseBtn" class="cm-back-btn" title="返回 (Esc)">‹ 返回</button>
+      <div class="cm-header-title">
+        <span id="cmCharName"></span>
+        <small id="cmCompanySub"></small>
+      </div>
+      <div class="cm-nav-pills">
+        <button id="cardPrevBtn" class="cm-nav-btn" title="上一位">‹</button>
+        <button id="cardNextBtn" class="cm-nav-btn" title="下一位">›</button>
+      </div>
+    </div>
+
+    <div class="cm-stage">
+      <div id="cardModalSlot" class="card-modal-slot"></div>
+    </div>
+
+    <div class="cm-controls">
+      <div class="card-voice-line"><span id="cardLine" aria-live="polite"></span><button id="cardVoice">播放登场语音</button></div>
+      <!-- Row 1: 香槟金光影/自动摇摆进度条 + 圆形直达 Live2D 舞台按钮 -->
+      <div class="cm-scrubber-row">
+        <div class="cm-scrubber-pill">
+          <button id="cmPlayBtn" class="cm-play-btn" title="播放/暂停 3D 摇摆">⏸</button>
+          <input id="cmScrub" class="cm-scrub-range" aria-label="卡面摇摆进度" type="range" min="0" max="1000" value="0" />
+          <button id="cmSpeedBtn" class="cm-speed-btn" title="切换摇摆倍速">1x</button>
+        </div>
+        <button id="cardStageBtn" class="cm-expand-btn" title="让当前角色上台">上台</button>
+      </div>
+
+      <!-- Row 2: 导出静图 + 复制口令 -->
+      <div class="cm-btn-row">
+        <button id="cmExportBtn" class="cm-gold-outline-btn">🖼 导出静图</button>
+        <button id="cmCopyBtn" class="cm-gold-outline-btn">📋 复制口令</button>
+      </div>
+      <textarea id="manualCopy" aria-label="手动复制闪卡口令" readonly hidden></textarea>
+      <button id="cmCollectBtn" class="cm-gold-cta-btn">收藏闪卡</button>
+      <small id="saveNote"></small>
+    </div>
+
+    <div id="cmToast" class="cm-toast hidden" role="status"></div>
+  </dialog>
+
+  <!-- 前景特效画布（爱心粒子 / 星屑 / 礼物烟花） -->
+  <canvas id="fxCanvas"></canvas>
+
+  <!-- 角色对话气泡 -->
+  <div id="speechBubble" class="speech-bubble stage-only hidden">
+    <div class="bubble-tag" id="bubbleTag"></div>
+    <div class="bubble-text" id="bubbleText" aria-live="polite"></div>
+    <div class="line-controls">
+      <button id="linePause">暂停</button><button id="lineStop" aria-label="结束当前语音">结束</button>
+    </div>
+  </div>
+
+
+  <!-- 抖音直播间弹幕层 -->
+  <div id="danmakuLayer" class="danmaku-layer stage-only hud-element"></div>
+
+  <!-- 顶部导航 HUD -->
+  <header class="hud-top hud-element">
+    <div class="brand-badge">
+      <span class="live-dot"></span>
+      <span class="brand-main">AI 纪元</span>
+      <span class="brand-sub" id="castSize"></span>
+    </div>
+
+    <nav class="view-tabs" id="viewTabs" aria-label="主导航">
+      <button class="tab-btn active" data-view="stage" data-scene="cyber" aria-current="page">赛博舞台</button>
+      <button class="tab-btn" data-view="wall">角色图鉴</button>
+      <button class="tab-btn" data-view="cards">闪卡册</button>
+    </nav>
+
+    <div class="top-tools">
+      <div class="scene-switcher stage-only" id="sceneSwitcher" role="group" aria-label="舞台背景">
+        <button class="pill-btn" data-scene="studio" aria-pressed="false">镜面影棚</button>
+        <button class="pill-btn" data-scene="sakura" aria-pressed="false">星夜樱花</button>
+      </div>
+      <button id="demoBtn" class="icon-btn stage-only" aria-haspopup="dialog" aria-controls="demoPanel">演示</button>
+      <button id="modelBtn" class="icon-btn stage-only" aria-haspopup="dialog" aria-controls="modelPanel"><span class="desktop-label">角色</span>模型</button>
+      <button id="voiceBtn" class="icon-btn" aria-pressed="true">声音开</button>
+    </div>
+  </header>
+
+  <!-- 左侧：36 角色可视化快速切换坞（赛博舞台模式可见） -->
+  <aside id="hudLeft" class="hud-left hud-element stage-only">
+    <div class="dock-head">
+      <span>选择角色</span>
+      <div class="dock-head-right">
+        <span id="dockCount" class="dock-count" role="status"></span>
+        <button id="dockCloseBtn" class="dock-close-btn" title="收起列表">✕</button>
+      </div>
+    </div>
+    <input id="dockSearch" class="dock-search" type="search" aria-label="搜索角色" placeholder="搜索角色、品牌或创始人" />
+    <div id="dockFactions" class="dock-factions"></div>
+    <div id="filterNote" hidden>当前角色在筛选结果外 <button data-clear>清除筛选</button></div>
+    <div id="dockList" class="dock-list"></div>
+  </aside>
+
+  <!-- 右侧：当前角色人格档案 & 互动控制面板（赛博舞台模式可见） -->
+  <aside class="hud-right hud-element stage-only">
+    <div class="card-glow-bar" id="cardGlowBar"></div>
+    <div class="char-meta-top">
+      <span class="faction-chip" id="charFaction"></span>
+      <span class="region-chip" id="charRegion"></span>
+    </div>
+    <h1 class="char-codename" id="charCodeName"></h1>
+    <div class="char-tagline" id="charTagline"></div>
+    <div class="char-title-row">
+      <span class="char-title" id="charTitle"></span>
+      <span class="char-founder" id="charFounder"></span>
+    </div>
+    <div class="trait-row" id="charTraits"></div>
+    <button id="voiceOpen" title="打开语音档案 (V)" aria-keyshortcuts="v" aria-haspopup="dialog" aria-controls="voiceBook"><span class="voice-waves" aria-hidden="true"></span>语音档案 <small id="voiceCount"></small><span aria-hidden="true">›</span></button>
+    <a id="voiceLink" href="voice.html" aria-haspopup="dialog" aria-controls="compare"><span></span> <b>对比试听 ›</b></a>
+    <p class="char-quote" id="charQuote"></p>
+    <div class="prop-line">专属道具：<strong id="charProp"></strong></div>
+
+    <!-- 好感度系统 -->
+    <div class="affinity-box">
+      <div class="affinity-head">
+        <span>羁绊好感度 <strong id="affinityLv">Lv.1</strong></span>
+        <span id="affinityVal">0 / 10</span>
+      </div>
+      <div class="affinity-bar"><div id="affinityFill" class="affinity-fill"></div></div>
+    </div>
+
+    <!-- 快捷互动按钮 -->
+    <div class="action-grid">
+      <button id="btnHeadpat" class="act-btn primary">💕 摸头互动</button>
+      <button id="btnTalk" class="act-btn">💬 交谈</button>
+      <button id="btnSummon" class="act-btn ssr full" title="从全部角色中随机选择，忽略筛选条件"><span class="desktop-label">✨ 全员</span>随机召唤</button>
+      <button id="btnFlip360" class="act-btn">🔄 360° 翻转</button>
+      <button id="btnOpenCard" class="act-btn cyber-card-btn">角色闪卡</button>
+      <div class="axis-selector full" id="axisSelector" title="选择 360° 立体翻转轴向">
+        <button class="axis-btn active" data-axis="y" aria-pressed="true">水平 Y 轴</button>
+        <button class="axis-btn" data-axis="x" aria-pressed="false">垂直 X 轴</button>
+        <button class="axis-btn" data-axis="xy" aria-pressed="false">组合 3D 轴</button>
+      </div>
+      <button id="btnPrev" class="act-btn">◀ 上一位</button>
+      <button id="btnNext" class="act-btn">下一位 ▶</button>
+      <button id="btnSecretEgg" class="act-btn secret-btn full hidden" title="Lv.10 满级羁绊解锁专属隐藏彩蛋">👑 满级羁绊彩蛋 · 觉醒演出</button>
+    </div>
+    <div class="hint-tip">拖动角色旋转 · R 翻转 · V 语音档案 · H 隐藏界面</div>
+  </aside>
+
+  <!-- 底部：抖音热门 Live 2D 礼物互动栏（赛博舞台模式可见） -->
+  <footer class="hud-bottom hud-element stage-only">
+    <button class="gift-btn" data-gift="heart">
+      <span class="gift-ico">❤️</span>
+      <span class="gift-name">小心心</span>
+    </button>
+    <button class="gift-btn" data-gift="wand">
+      <span class="gift-ico">✨</span>
+      <span class="gift-name">星光魔法棒</span>
+    </button>
+    <button class="gift-btn" data-gift="clock">
+      <span class="gift-ico">⏱️</span>
+      <span class="gift-name">时空表盘</span>
+    </button>
+  </footer>
+
+  <!-- 移动端 9:16 角色榜悬浮胶囊开关 -->
+  <button id="mobileDockBtn" class="mobile-dock-btn hud-element stage-only" aria-expanded="false" aria-controls="hudLeft">选角色</button>
+
+  <!-- 自动巡演连播悬浮停驻胶囊 -->
+  <div id="tourBadge" class="tour-badge hidden">
+    <span class="live-dot"></span>
+    <span id="tourBadgeText"></span>
+    <button id="tourStopBtn" class="tour-stop-btn">停止 (Esc)</button>
+  </div>
+
+  <!-- 6 大阵营 4K 高清放大镜与人物直达弹窗 -->
+  <dialog id="groupLightbox" class="group-lightbox" aria-labelledby="lightboxTitle">
+    <div class="lightbox-bar">
+      <div class="lightbox-title-wrap">
+        <strong id="lightboxTitle">阵营 4K 群像精览</strong>
+        <span>移动鼠标开启 2.6× 4K 放大镜细节查看 · 点击任意人物立柱直达其 Live 2D 舞台</span>
+      </div>
+      <div class="lightbox-actions">
+        <button id="lightboxLoupeBtn" class="pill-btn active" aria-pressed="true">放大镜开</button>
+        <button id="lightboxCloseBtn" class="icon-btn">✕ 关闭 (Esc)</button>
+      </div>
+    </div>
+    <div id="lightboxStage" class="lightbox-stage">
+      <img id="lightboxImg" alt="4K 群像大图" />
+      <div id="lightboxHotspots" class="poster-hotspots"></div>
+      <div id="lightboxLoupe" class="lightbox-loupe hidden"></div>
+    </div>
+  </dialog>
+
+  <!-- 纯净模式退出浮钮 -->
+  <button id="exitCleanBtn" class="exit-clean-btn hidden">显示界面 (H)</button>
+  <dialog id="demoPanel" class="tool-panel" aria-labelledby="demoTitle">
+    <header><h2 id="demoTitle">舞台演示</h2><button data-close aria-label="关闭演示设置">×</button></header>
+    <button id="btnAutoSpin" class="act-btn" aria-pressed="false">单人自转</button>
+    <button id="tourBtn" class="act-btn">全员巡演</button>
+    <button id="cleanBtn" class="act-btn">隐藏界面 (H)</button>
+    <p>自转和巡演一次只能开启一种。按 Esc 停止，按 H 恢复界面。录制视频请使用系统录屏。</p>
+  </dialog>
+  <dialog id="modelPanel" class="tool-panel" aria-labelledby="modelTitle">
+    <header><h2 id="modelTitle">角色模型</h2><button data-close aria-label="关闭角色模型">×</button></header>
+    <strong id="modelState"></strong>
+    <p id="modelHint" role="status"></p>
+    <button id="cubismBtn" class="act-btn" aria-pressed="false" disabled>使用专属模型</button>
+    <button id="modelImport" class="act-btn">为当前角色导入模型文件夹</button>
+    <input id="moc3FolderInput" type="file" webkitdirectory multiple hidden />
+    <p>选择含 .model3.json、.moc3 和贴图的文件夹。仅在当前页面使用，刷新后需重新导入。</p>
+  </dialog>
+
+  <dialog id="voiceBook" class="voice-book" aria-labelledby="bookTitle">
+    <header class="book-header">
+      <h2 id="bookTitle"><span class="book-sigil" aria-hidden="true">✦</span> 语音档案</h2>
+      <div class="book-switch">
+        <button id="bookPrev" aria-label="上一位角色">‹</button>
+        <select id="bookRole" aria-label="选择档案角色"></select>
+        <button id="bookNext" aria-label="下一位角色">›</button>
+        <button id="bookStage" title="让档案中的角色上台">上台</button>
+      </div>
+      <button id="bookClose" aria-label="关闭语音档案" title="关闭语音档案 (Esc)">×</button>
+    </header>
+    <div class="book-body">
+      <section class="book-index" aria-label="语音条目">
+        <div id="bookTabs" class="book-tabs" role="group" aria-label="语音分类"></div>
+        <div class="book-count"><span id="bookTotal"></span><span id="bookLevel"></span></div>
+        <div id="bookList" class="book-list"></div>
+        <div class="book-toggles">
+          <label><input id="bookAuto" type="checkbox"> 分类连播</label>
+          <label><input id="bookIdle" type="checkbox"> 待机闲聊</label>
+        </div>
+      </section>
+      <section class="book-scene">
+        <div class="book-portrait">
+          <button type="button" id="bookVoiceDesk" class="vd-open" aria-haspopup="dialog" aria-controls="voiceDesk" title="打开语音点播面板">语音点播</button>
+          <div class="book-orbit" aria-hidden="true"></div>
+          <img id="bookPartner" alt="" hidden>
+          <img id="bookArt" alt="">
+          <div class="book-sign">
+            <small id="bookFaction"></small>
+            <strong id="bookName"></strong>
+            <span id="bookTone"></span>
+          </div>
+        </div>
+        <div class="book-console">
+          <div class="book-caption" aria-live="polite" aria-atomic="true">
+            <strong id="bookSpeaker"></strong><p id="bookText"></p>
+          </div>
+          <div class="book-timeline">
+            <span id="bookNow">0:00</span>
+            <input id="bookSeek" type="range" min="0" max="1000" value="0" aria-label="播放进度">
+            <span id="bookTime"></span>
+          </div>
+          <div class="book-controls">
+            <button id="bookPlay" class="book-play"></button>
+            <button id="bookReplay" title="从头重播">↻ 重播</button>
+            <button id="bookStop">停止</button>
+            <label class="book-volume"><span>音量</span><input type="range" id="bookVolume" min="1" max="100" aria-label="角色音量"></label>
+            <a id="bookCompare" href="voice.html" aria-haspopup="dialog" aria-controls="compare">对比试听 ›</a>
+          </div>
+          <p id="bookHint" role="status"></p>
+        </div>
+      </section>
+    </div>
+
+    <!-- 语音档案内的语音点播面板：原生顶层 dialog，Esc 只关闭本层。 -->
+    <dialog id="voiceDesk" class="voice-desk" aria-labelledby="vdTitle" aria-modal="true">
+      <header class="vd-header">
+        <div class="vd-brand">
+          <span class="vd-sigil" aria-hidden="true">✦</span>
+          <div>
+            <h2 id="vdTitle">语音点播 · <span id="vdRoleName"></span></h2>
+            <p id="vdSubtitle"></p>
+          </div>
+        </div>
+        <button type="button" id="vdClose" class="vd-close" aria-label="关闭语音点播" title="关闭 (Esc)">×</button>
+      </header>
+      <section class="vd-now" aria-label="播放状态" aria-live="polite" aria-atomic="true">
+        <div class="vd-now-head"><span class="vd-now-dot" aria-hidden="true"></span><strong id="vdNowLabel">待播</strong><span id="vdNowRole">—</span></div>
+        <p id="vdNowText" class="vd-now-text"></p>
+        <div class="vd-now-actions">
+          <button type="button" id="vdNowPlay" class="vd-now-btn">播放</button>
+          <button type="button" id="vdNowReplay" class="vd-now-btn">再听</button>
+          <button type="button" id="vdNowStop" class="vd-now-btn">停止</button>
+          <button type="button" id="vdNowSound" class="vd-now-btn vd-now-sound" hidden>开启声音</button>
+        </div>
+      </section>
+      <div class="vd-scroll">
+        <div class="vd-grid">
+          <div class="vd-col-left">
+            <section class="vd-hero" aria-label="当前角色">
+              <div class="vd-portrait-wrap">
+                <span class="vd-portrait-glow" aria-hidden="true"></span>
+                <img id="vdPortrait" alt="">
+              </div>
+              <div class="vd-profile">
+                <h3 id="vdName"></h3>
+                <p id="vdOpening" class="vd-opening"></p>
+                <div class="vd-traits">
+                  <div><span>语气</span><span id="vdTone"></span></div>
+                  <div><span>节奏</span><span id="vdRhythm"></span></div>
+                </div>
+              </div>
+            </section>
+            <section class="vd-block vd-examples-block" aria-label="角色口令">
+              <div class="vd-block-head"><h3>角色口令</h3><small>点文字填预览，点 ▶ 直接点播</small></div>
+              <div id="vdExamples" class="vd-chips"></div>
+            </section>
+            <section class="vd-block vd-controls-block" aria-label="快捷控制">
+              <div class="vd-block-head"><h3>快捷控制</h3></div>
+              <div id="vdControls" class="vd-chips vd-control-chips"></div>
+            </section>
+          </div>
+          <div class="vd-col-right">
+            <section class="vd-block vd-input-block" aria-label="转写输入">
+              <div class="vd-block-head"><h3>输入转写或口令</h3><small>每行一句 · 100 行 / 64 KB</small></div>
+              <label class="vd-sr-only" for="vdInput">转写文本或点播口令</label>
+              <textarea id="vdInput" class="vd-input" rows="4" spellcheck="false" aria-describedby="vdFormat" placeholder="[0:0.000,0:1.650,0]  让小鲸鱼说晚安。"></textarea>
+              <div class="vd-input-bar">
+                <input id="vdFile" class="vd-sr-only" type="file" accept=".txt,text/plain" aria-label="选择本地 TXT 文件">
+                <label class="vd-file" for="vdFile">选择 TXT</label>
+                <button type="button" id="vdPreview" class="vd-primary">生成预览</button>
+                <button type="button" id="vdClear" class="vd-ghost">清空</button>
+                <span id="vdCount" class="vd-count" role="status"></span>
+              </div>
+              <p id="vdFormat" class="vd-hint">粘贴 WorkBuddy 转写或导入 TXT，逐条试听。网页不录音。</p>
+            </section>
+            <section class="vd-block vd-preview-block" aria-label="逐条预览">
+              <div class="vd-block-head"><h3>逐条预览</h3><small id="vdPreviewHint">尚未生成预览</small></div>
+              <ol id="vdQueue" class="vd-queue"></ol>
+            </section>
+          </div>
+        </div>
+      </div>
+      <footer class="vd-footer"><span id="vdStatus" role="status"></span><small>Esc 关闭本面板</small></footer>
+    </dialog>
+  </dialog>
+
+  <dialog id="compare" aria-labelledby="compareTitle">
+<div class="compare-body">
+  <header>
+    <div class="brand">AI 纪元 <span id="count"></span></div>
+    <button id="compareClose">返回赛博舞台</button>
+  </header>
+  <div class="row">
+    <div>
+      <h1 id="compareTitle">角色声线对比</h1>
+      <p id="tip" aria-live="polite"></p>
+    </div>
+    <div class="actions">
+      <label class="compare-volume">音量 <input type="range" min="1" max="100" id="compareVolume" aria-label="对比试听音量"></label>
+      <button id="compareSound">声音开</button>
+      <button id="another" hidden>随机换一组</button>
+      <button id="blind">盲听这组</button>
+    </div>
+  </div>
+  <div class="scenes" id="scenes" role="group" aria-label="台词场景"></div>
+  <p id="error" role="alert" hidden></p>
+  <div class="pair" id="players"></div>
+  <div class="pair" id="analysis"></div>
+</div>
+<template id="panel">
+  <article class="voice">
+    <div class="field">
+      <div class="choose"><select></select></div>
+      <div class="anon" hidden></div>
+      <button class="listen"></button>
+    </div>
+    <progress max="1" value="0"></progress>
+    <div class="blindmark" aria-hidden="true" hidden></div>
+    <div class="profile">
+      <img alt="">
+      <div>
+        <h2></h2>
+        <p class="traits"></p>
+        <p class="tone"></p>
+      </div>
+    </div>
+    <p class="quote"></p>
+  </article>
+  <section class="analysis">
+    <h3></h3>
+    <dl>
+      <dt>表演参考</dt><dd class="reference"></dd>
+      <dt>语调节奏</dt><dd class="delivery"></dd>
+      <dt>人设依据</dt><dd class="reason"></dd>
+      <dt>怎么区分</dt><dd><button class="peer"></button><div class="contrast"></div></dd>
+    </dl>
+  </section>
+</template>
+  </dialog>
+  <div id="siteMessage" role="status" hidden></div>
+
+  <script src="vendor/live2dcubismcore.min.js"></script>
+  <script src="vendor/pixi.min.js"></script>
+  <script src="vendor/cubism4.min.js"></script>
+  <script src="data/characters.js?v=voice-7"></script>
+  <script src="data/rigs.js"></script>
+  <script src="data/voice-design.js?v=voice-7"></script>
+  <script src="data/voice-lines.js?v=voice-7"></script>
+  <script src="voice-catalog.js?v=voice-7"></script>
+  <script src="data/voice-personas.js?v=voice-7"></script>
+  <script src="voice-intent.js?v=voice-7"></script>
+  <script src="voice-desk.js?v=voice-7"></script>
+  <script src="app.js?v=cyber-1"></script>
+</body>
+</html>
